@@ -19,6 +19,7 @@ import (
 	"q-wash-api/internal/platform/push"
 	"q-wash-api/internal/platform/sms"
 	"q-wash-api/internal/platform/storage"
+	"q-wash-api/internal/platform/webpush"
 )
 
 func main() {
@@ -93,7 +94,8 @@ func run() error {
 	if cfg.IsProduction() {
 		notificationSMS = sms.NewRedactedStubSender()
 	}
-	handler, jobs := app.New(database, cfg, notificationSMS, otpSender, pushSender, fileStorage)
+	handler, jobs := app.New(database, cfg, notificationSMS, otpSender, pushSender, fileStorage,
+		webpush.New(cfg.WebPush.PublicKey, cfg.WebPush.PrivateKey, cfg.WebPush.Subject))
 
 	server := &http.Server{
 		Addr:         ":" + cfg.HTTP.Port,

@@ -189,6 +189,19 @@ func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*Queue, error)
 	return &q, nil
 }
 
+// FindByIDs returns the bookings with these ids, items included, in no
+// particular order. Unknown ids are skipped.
+func (r *Repository) FindByIDs(ctx context.Context, ids []uuid.UUID) ([]Queue, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var rows []Queue
+	if err := r.db.WithContext(ctx).Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return nil, apperror.Internal(err)
+	}
+	return r.attachItems(ctx, rows)
+}
+
 // ListLiveByWashingPoint returns bookings still active in the physical
 // queue (not yet ready, not canceled) for the staff-facing board.
 func (r *Repository) ListLiveByWashingPoint(ctx context.Context, washingPointID uuid.UUID) ([]Queue, error) {

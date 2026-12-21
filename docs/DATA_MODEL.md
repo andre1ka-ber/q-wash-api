@@ -342,6 +342,26 @@ A user may have at most one active (`pending`/`queue`/`waiting`/`washing`) booki
 | platform | enum: `android`, `ios` | |
 | created_at, updated_at | timestamp | |
 
+### StaffNotification (`staff_notifications`)
+
+| field | type | notes |
+|---|---|---|
+| id | uuid | PK |
+| washing_point_id | uuid | FK -> WashingPoint (cascade) |
+| queue_id | uuid | FK -> Queue (cascade); unique with `kind` |
+| kind | enum: `booking_request`, `booking_new` | |
+| created_at | timestamp | when the event happened (queue rows do not record confirmation time) |
+
+### WebPushSubscription (`web_push_subscriptions`)
+
+| field | type | notes |
+|---|---|---|
+| id | uuid | PK |
+| user_id | uuid | FK -> User (cascade); staff or worker |
+| endpoint | text | push service URL, unique |
+| p256dh, auth | text | the subscription's encryption keys |
+| created_at, updated_at | timestamp | |
+
 ### QrCode
 A physical sticker in the admin's QR-code pool, generated ahead of
 printing and assigned one-per-`WashingPoint`. `qrcode.Handler` mounts

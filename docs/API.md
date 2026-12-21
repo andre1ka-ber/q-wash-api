@@ -488,6 +488,27 @@ Push payload `data`: `{"type": "booking_stage", "kind": "<kind>", "queue_id": "<
 
 Configuration: `FCM_PROJECT_ID` and either `FCM_SERVICE_ACCOUNT_FILE` (path) or `FCM_SERVICE_ACCOUNT_JSON` (inline) — when unset, push is disabled and a no-op sender only logs. Never commit the key.
 
+## Staff notifications — implemented
+
+New **online** bookings (source `app`/`qr`) are reported to the washing point's cabinet (`staff`) and worker (`worker`) accounts: a feed the apps read, and Web Push. Walk-ins and overflow bookings are silent.
+
+| event | feed `kind` | pushed to |
+|---|---|---|
+| booking created as `pending` | `booking_request` | staff |
+| booking created straight into `queue` | `booking_new` | staff, worker |
+| `pending` booking confirmed | `booking_new` | worker |
+
+| method | path | role | notes |
+|---|---|---|---|
+| GET | `/washing-points/{id}/notifications` | staff, worker of that point | `{items: [...]}`, newest 50. `worker` gets only `booking_new`. Item: `id`, `kind`, `created_at`, `queue_id`, `booking_status` (current), `ticket`, `car_name`, `service_name`, `scheduled_start_at`, `box_number`, `source`. No client name or phone. 404 `washing_point_not_found` for another point. |
+| GET | `/me/push-subscriptions/key` | staff, worker | `{public_key}` (VAPID). 404 `push_disabled` when not configured. |
+| PUT | `/me/push-subscriptions` | staff, worker | `{endpoint, p256dh, auth}`. Upsert by endpoint (moves it to the caller); at most 10 per account. 204. 400 `invalid_endpoint` (not `https` on a supported push service: Google, Apple, Mozilla, Windows), `invalid_keys`. |
+| DELETE | `/me/push-subscriptions` | staff, worker | `{endpoint}`; own rows only, always 204. |
+
+Push payload: `{"title", "body", "tag"}`, `tag` being the booking id. The body is ticket, car, service, date, time and box; it shows on lock screens, so it has no client data. Recipients are resolved when sending. Subscriptions the push service answers 404/410 are deleted, and so are all of a user's subscriptions whenever all their sessions are revoked (password change or reset, logout everywhere), so a client must register again after signing in. Delivery is best-effort, with no retry.
+
+Configuration: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`mailto:` or `https:`). When any is unset, push is disabled and the feed still works.
+
 ## Owners & connection requests — implemented (`docs/PLAN_WEB_APPS.md` phase 2)
 
 Both admin-only (not staff) — this is the network-wide admin app's surface;

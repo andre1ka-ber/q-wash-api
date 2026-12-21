@@ -159,5 +159,10 @@ func (r *Repository) RevokeAllRefreshTokensForUser(ctx context.Context, userID u
 	if err != nil {
 		return apperror.Internal(err)
 	}
+	// Ending every session (password change or reset, log out everywhere)
+	// also ends browser pushes; a browser that signs in again re-registers.
+	if err := r.db.WithContext(ctx).Exec("DELETE FROM web_push_subscriptions WHERE user_id = ?", userID).Error; err != nil {
+		return apperror.Internal(err)
+	}
 	return nil
 }

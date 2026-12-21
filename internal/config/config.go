@@ -18,6 +18,7 @@ type Config struct {
 	Auth       AuthConfig
 	Storage    StorageConfig
 	Push       PushConfig
+	WebPush    WebPushConfig
 	SMS        SMSConfig
 	Monitoring MonitoringConfig
 	RateLimit  RateLimitConfig
@@ -127,6 +128,16 @@ type StorageConfig struct {
 type PushConfig struct {
 	ProjectID          string
 	ServiceAccountJSON []byte
+}
+
+// WebPushConfig holds the VAPID keys for pushes to the cabinet and worker
+// web apps. All empty means web push is disabled.
+type WebPushConfig struct {
+	PublicKey  string
+	PrivateKey string
+	// Subject identifies the sender to push services: a mailto: address or
+	// an https URL.
+	Subject string
 }
 
 // SMSConfig selects the OTP delivery provider. Provider "stub" (the default)
@@ -285,6 +296,11 @@ func Load() (Config, error) {
 			BaseURL: getEnv("UPLOADS_BASE_URL", "/uploads"),
 		},
 		Push: PushConfig{ProjectID: getEnv("FCM_PROJECT_ID", "")},
+		WebPush: WebPushConfig{
+			PublicKey:  getEnv("VAPID_PUBLIC_KEY", ""),
+			PrivateKey: getEnv("VAPID_PRIVATE_KEY", ""),
+			Subject:    getEnv("VAPID_SUBJECT", ""),
+		},
 		SMS: SMSConfig{
 			Provider:           getEnv("SMS_PROVIDER", "stub"),
 			PayomBaseURL:       getEnv("PAYOM_BASE_URL", ""),

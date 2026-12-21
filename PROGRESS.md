@@ -525,3 +525,8 @@ price per booking and count revenue/count per item per service. `queue.Repositor
   dependency `github.com/go-webauthn/webauthn` v0.18.2 (pulled `x/crypto`, `x/sync`, `x/sys`, `x/text`, `testify` up).
   Tests: unit `config/passkey_test.go`, `auth/passkey_test.go`; integration `passkey_test.go` (software authenticator). Not yet
   tried with a real phone. Docs: `API.md`, `openapi.yaml`, `DATA_MODEL.md`, `README.md`, `.env.example`, platform `docs/`.
+
+- 2026-12-21 — **Staff notifications** (`plan-staff-notifications.md`): migration `000037`, `internal/staffnotify`
+  (feed `GET /washing-points/{id}/notifications`, `/me/push-subscriptions`), `internal/platform/webpush`, off unless
+  `VAPID_*` is set. New dependency `github.com/SherClockHolmes/webpush-go` v1.4.0. Tests: unit `webpush_test.go`,
+  integration `staff_notifications_test.go`; full integration suite passed. Not yet tried with a real browser.

@@ -152,6 +152,7 @@ type testEnv struct {
 	client  *http.Client
 	sms     *spySender
 	push    *spyPush
+	web     *spyWebPush
 	db      *gorm.DB
 	cfg     config.Config
 	jobs    app.Jobs
@@ -229,11 +230,13 @@ func newTestEnv(t *testing.T, opts ...func(*config.Config)) *testEnv {
 
 	sender := &spySender{}
 	pushSpy := &spyPush{}
-	handler, jobs := app.New(database, cfg, sender, sender, pushSpy, fileStorage)
+	webSpy := &spyWebPush{}
+	cfg.WebPush.PublicKey = "test-vapid-public-key"
+	handler, jobs := app.New(database, cfg, sender, sender, pushSpy, fileStorage, webSpy)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	return &testEnv{baseURL: server.URL, client: server.Client(), sms: sender, push: pushSpy, db: database, cfg: cfg, jobs: jobs, dsn: connStr}
+	return &testEnv{baseURL: server.URL, client: server.Client(), sms: sender, push: pushSpy, web: webSpy, db: database, cfg: cfg, jobs: jobs, dsn: connStr}
 }
 
 // promoteToRole directly updates a user's role in the DB. There is no API

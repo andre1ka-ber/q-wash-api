@@ -36,6 +36,7 @@ type Manager struct {
 	boxRepo      *box.Repository
 	bus          *eventbus.Bus
 	notifier     StageNotifier
+	staff        StaffNotifier
 	settings     platformsettings.Provider
 	// bookingsPerHour caps the bookings a user creates for themselves; 0 means
 	// no cap.
@@ -78,6 +79,25 @@ type StageNotifier interface {
 // SetStageNotifier wires the optional notifier; without one, status changes
 // notify nobody.
 func (m *Manager) SetStageNotifier(n StageNotifier) { m.notifier = n }
+
+// StaffEvent is what happened to an online booking that the washing point's
+// own accounts should hear about.
+type StaffEvent int
+
+const (
+	StaffEventRequested StaffEvent = iota // created, waiting for confirmation
+	StaffEventBooked                      // created straight into the queue
+	StaffEventConfirmed                   // a pending booking was confirmed
+)
+
+// StaffNotifier tells the cabinet and worker apps about bookings. Like
+// StageNotifier, implementations must not fail the booking.
+type StaffNotifier interface {
+	NotifyStaff(ctx context.Context, q *Queue, event StaffEvent)
+}
+
+// SetStaffNotifier wires the optional staff notifier.
+func (m *Manager) SetStaffNotifier(n StaffNotifier) { m.staff = n }
 
 // SetSettings wires the platform rules (booking horizon, cancel cutoff,
 // no-show sweep). Without it none of those rules apply.
@@ -316,6 +336,14 @@ func (m *Manager) CreateBooking(ctx context.Context, in CreateBookingInput) (*Qu
 	if err := m.insertLocked(ctx, plan, q, nil); err != nil {
 		return nil, err
 	}
+	// Before Publish: the apps refetch their feed on the board event.
+	if m.staff != nil {
+		event := StaffEventBooked
+		if q.Status == StatusPending {
+			event = StaffEventRequested
+		}
+		m.staff.NotifyStaff(ctx, q, event)
+	}
 	m.bus.Publish(plan.wp.ID)
 	if q.Status == StatusQueue && m.notifier != nil {
 		m.notifier.NotifyBooked(ctx, q)
@@ -494,6 +522,9 @@ func (m *Manager) decide(ctx context.Context, id uuid.UUID, confirm bool) (*Queu
 	// 409 status_changed instead of overwriting the other.
 	if err := m.repo.UpdateStatus(ctx, q, StatusPending); err != nil {
 		return nil, err
+	}
+	if confirm && m.staff != nil {
+		m.staff.NotifyStaff(ctx, q, StaffEventConfirmed)
 	}
 	m.bus.Publish(q.WashingPointID)
 	if m.notifier != nil {

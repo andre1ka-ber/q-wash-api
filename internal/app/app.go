@@ -30,11 +30,13 @@ import (
 	"q-wash-api/internal/platform/ratelimit"
 	"q-wash-api/internal/platform/sms"
 	"q-wash-api/internal/platform/storage"
+	"q-wash-api/internal/platform/webpush"
 	"q-wash-api/internal/platformsettings"
 	"q-wash-api/internal/qrcode"
 	"q-wash-api/internal/queue"
 	"q-wash-api/internal/schedule"
 	"q-wash-api/internal/service"
+	"q-wash-api/internal/staffnotify"
 	"q-wash-api/internal/user"
 	"q-wash-api/internal/washingpoint"
 )
@@ -56,7 +58,7 @@ type Jobs struct {
 	NoShow *queue.NoShowSweeper
 }
 
-func New(database *gorm.DB, cfg config.Config, smsSender sms.Sender, otpSender sms.OTPSender, pushSender push.Sender, fileStorage storage.Storage) (http.Handler, Jobs) {
+func New(database *gorm.DB, cfg config.Config, smsSender sms.Sender, otpSender sms.OTPSender, pushSender push.Sender, fileStorage storage.Storage, webPush webpush.Sender) (http.Handler, Jobs) {
 	// Sentry is production-only: an empty DSN here (whether Monitoring.DSN was
 	// never set, or this just isn't a production deploy) makes the middleware
 	// a passthrough.
@@ -115,6 +117,14 @@ func New(database *gorm.DB, cfg config.Config, smsSender sms.Sender, otpSender s
 	queueManager.SetSettings(settingsRepo)
 	queueManager.SetBookingsPerHour(cfg.RateLimit.BookingsPerHour)
 	queueHandler := queue.NewHandler(queueRepo, queueManager, wpRepo, serviceRepo, userRepo, carRepo, scheduleRepo, boxRepo, queueBus)
+
+	staffNotifyRepo := staffnotify.NewRepository(database)
+	queueManager.SetStaffNotifier(staffnotify.NewService(staffNotifyRepo, queueHandler, webPush))
+	vapidPublicKey := ""
+	if webPush != nil {
+		vapidPublicKey = cfg.WebPush.PublicKey
+	}
+	staffNotifyHandler := staffnotify.NewHandler(staffNotifyRepo, queueRepo, queueHandler, vapidPublicKey)
 
 	deviceRepo := device.NewRepository(database)
 	deviceHandler := device.NewHandler(deviceRepo)
@@ -197,6 +207,7 @@ func New(database *gorm.DB, cfg config.Config, smsSender sms.Sender, otpSender s
 		Streams: ratelimit.StreamsPerUser(rl.StreamsPerUser),
 	})
 	notificationHandler.RegisterRoutes(v1, requireAuth, requireStaff...)
+	staffNotifyHandler.RegisterRoutes(v1, requireAuth, auth.RequireRole(string(user.RoleStaff), string(user.RoleWorker)))
 	ownerHandler.RegisterRoutes(v1, requireAdmin...)
 	// Public landing-page form: 10 submissions per IP per hour.
 	connectionRequestHandler.RegisterRoutes(v1, ratelimit.New(10, time.Hour).Middleware, requireAdmin...)
