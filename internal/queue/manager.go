@@ -142,6 +142,11 @@ type bookingPlan struct {
 	end      time.Time
 	dayOpen  time.Time
 	dayClose time.Time
+	// window is the operating window (a break splits the day) the booking falls in.
+	windowStart time.Time
+	windowEnd   time.Time
+	// openBoxes is set when the server picks the box (see pickBestFitBox).
+	openBoxes []int
 }
 
 // planBooking validates the parts of a booking request that don't depend
@@ -151,10 +156,13 @@ type bookingPlan struct {
 // walk-ins, which start "now" by definition. expectWashingPoint, when
 // non-nil, additionally requires the service to belong to that point.
 //
+// autoBox skips the box range check too and instead lists the open boxes in
+// the plan, for insertLocked to choose from.
+//
 // overflow skips every box check (range, closed): an overflow booking sits
 // in the virtual out-of-queue box, not a numbered one. Operating hours and
 // service validation still apply.
-func (m *Manager) planBooking(ctx context.Context, items []BookingItem, boxNumber int, start time.Time, requireFuture, overflow bool, expectWashingPoint *uuid.UUID) (*bookingPlan, error) {
+func (m *Manager) planBooking(ctx context.Context, items []BookingItem, boxNumber int, start time.Time, requireFuture, overflow, autoBox bool, expectWashingPoint *uuid.UUID) (*bookingPlan, error) {
 	if len(items) == 0 {
 		return nil, apperror.BadRequest("invalid_items", "at least one service is required")
 	}
@@ -210,7 +218,22 @@ func (m *Manager) planBooking(ctx context.Context, items []BookingItem, boxNumbe
 		return nil, apperror.BadRequest("washing_point_inactive", "washing point is not currently available")
 	}
 
-	if !overflow {
+	var openBoxes []int
+	if autoBox {
+		boxes, err := m.boxRepo.ListByWashingPoint(ctx, wp.ID)
+		if err != nil {
+			return nil, err
+		}
+		closed := make(map[int]bool, len(boxes))
+		for _, b := range boxes {
+			closed[b.Number] = !b.IsOpen
+		}
+		for n := 1; n <= wp.BoxesCount; n++ {
+			if !closed[n] {
+				openBoxes = append(openBoxes, n)
+			}
+		}
+	} else if !overflow {
 		if boxNumber < 1 || boxNumber > wp.BoxesCount {
 			return nil, apperror.BadRequest("invalid_box_number", fmt.Sprintf("box_number must be between 1 and %d", wp.BoxesCount))
 		}
@@ -241,7 +264,13 @@ func (m *Manager) planBooking(ctx context.Context, items []BookingItem, boxNumbe
 	if !daySchedule.Contains(start, end) {
 		return nil, apperror.BadRequest("outside_operating_hours", "requested time is outside the washing point's operating hours")
 	}
-	return &bookingPlan{wp: wp, items: planItems, end: end, dayOpen: daySchedule.Open, dayClose: daySchedule.Close}, nil
+	plan := &bookingPlan{wp: wp, items: planItems, end: end, dayOpen: daySchedule.Open, dayClose: daySchedule.Close, openBoxes: openBoxes}
+	for _, w := range daySchedule.Windows() {
+		if !start.Before(w.Start) && !end.After(w.End) {
+			plan.windowStart, plan.windowEnd = w.Start, w.End
+		}
+	}
+	return plan, nil
 }
 
 // insertLocked locks the washing point row, re-reads the day's busy
@@ -265,7 +294,13 @@ func (m *Manager) insertLocked(ctx context.Context, plan *bookingPlan, q *Queue,
 		if err != nil {
 			return err
 		}
-		if !q.IsOverflow {
+		if q.BoxNumber == 0 && !q.IsOverflow {
+			box, ok := pickBestFitBox(q.ScheduledStartAt, q.ScheduledEndAt, plan.windowStart, plan.windowEnd, plan.openBoxes, busy)
+			if !ok {
+				return apperror.Conflict("slot_unavailable", "no box is available for the requested time")
+			}
+			q.BoxNumber = box
+		} else if !q.IsOverflow {
 			if err := verifyBoxAvailable(q.BoxNumber, q.ScheduledStartAt, q.ScheduledEndAt, busy); err != nil {
 				return err
 			}
@@ -310,7 +345,7 @@ func (m *Manager) CreateBooking(ctx context.Context, in CreateBookingInput) (*Qu
 		return nil, err
 	}
 
-	plan, err := m.planBooking(ctx, in.Items, in.BoxNumber, in.ScheduledStartAt, true, false, nil)
+	plan, err := m.planBooking(ctx, in.Items, in.BoxNumber, in.ScheduledStartAt, true, false, in.BoxNumber == 0, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +363,7 @@ func (m *Manager) CreateBooking(ctx context.Context, in CreateBookingInput) (*Qu
 		PriceOptionID:    plan.items[0].PriceOptionID,
 		Items:            plan.items,
 		WashingPointID:   plan.wp.ID,
-		BoxNumber:        in.BoxNumber,
+		BoxNumber:        in.BoxNumber, // 0 until insertLocked picks one
 		ScheduledStartAt: in.ScheduledStartAt,
 		ScheduledEndAt:   plan.end,
 		Notes:            in.Notes,
@@ -385,7 +420,7 @@ func (m *Manager) CreateManualBooking(ctx context.Context, in CreateManualBookin
 		return nil, apperror.BadRequest("invalid_scheduled_start_at", fmt.Sprintf("scheduled_start_at must be within the last 24 hours or the next %d days", platformsettings.MaxHorizonDays))
 	}
 
-	plan, err := m.planBooking(ctx, in.Items, in.BoxNumber, in.ScheduledStartAt, false, in.Overflow, &in.WashingPointID)
+	plan, err := m.planBooking(ctx, in.Items, in.BoxNumber, in.ScheduledStartAt, false, in.Overflow, false, &in.WashingPointID)
 	if err != nil {
 		return nil, err
 	}

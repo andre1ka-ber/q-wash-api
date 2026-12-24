@@ -530,3 +530,7 @@ price per booking and count revenue/count per item per service. `queue.Repositor
   (feed `GET /washing-points/{id}/notifications`, `/me/push-subscriptions`), `internal/platform/webpush`, off unless
   `VAPID_*` is set. New dependency `github.com/SherClockHolmes/webpush-go` v1.4.0. Tests: unit `webpush_test.go`,
   integration `staff_notifications_test.go`; full integration suite passed. Not yet tried with a real browser.
+
+- 2026-12-24 — **Server-picked box** (`plan-auto-box.md`): `box_number` optional on `POST /queue`; `queue.pickBestFitBox`
+  (least idle gap, lowest number on a tie) runs inside the washing-point lock. No migration. Tests: unit `boxpick_test.go`,
+  integration `auto_box_test.go`. Docs: `API.md`, `openapi.yaml`, `DATA_MODEL.md`, platform `docs/edge-cases.md`.

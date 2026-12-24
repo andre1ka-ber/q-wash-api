@@ -1545,10 +1545,14 @@ paths:
         Requires auth (any role — not restricted to "customer"; a
         staff/admin user can book for themselves too). `washing_point_id`
         is not in the body — derived from `service_id`. `box_number` is
-        client-chosen; the overlap check happens inside a transaction that
-        locks the washing point row, so concurrent bookings for the same
-        point are fully serialized; 409 `slot_unavailable` if the requested
-        box isn't free for some instant in the requested interval. A user
+        optional: omitted (or 0), the server picks the open box that is free
+        for the whole interval and leaves the least idle time around the
+        booking (lowest number on a tie) and returns it in the response; a
+        value in `1..boxes_count` is honoured as before. The box choice and
+        overlap check happen inside a transaction that locks the washing
+        point row, so concurrent bookings for the same point are fully
+        serialized; 409 `slot_unavailable` if no box (or the requested box)
+        isn't free for some instant in the requested interval. A user
         may have at most one active (`queue`/`waiting`/`washing`) booking
         at a time — 409 `active_booking_exists` otherwise.
       security: [{ bearerAuth: [] }]
@@ -3171,14 +3175,16 @@ components:
         price_option_id: { type: string, format: uuid, description: "Legacy single-service form; ignored when `items` is sent." }
         box_number:
           type: integer
-          minimum: 1
+          minimum: 0
           description: >
-            Client-chosen box (see the washing point's boxes_count and the
-            availability endpoint's available_boxes). The server validates
-            it is free for the requested window but never auto-assigns it.
+            Optional. Omit it or send 0 and the server picks the box (best fit:
+            the free open box with the least idle time before and after the
+            booking; lowest number on a tie). A value in 1..boxes_count
+            (see the availability endpoint's available_boxes) is validated
+            and used as given; older app versions still send one.
         scheduled_start_at: { type: string, format: date-time }
         notes: { type: string, maxLength: 2000 }
-      required: [car_id, box_number, scheduled_start_at]
+      required: [car_id, scheduled_start_at]
       description: Send `items` (or, for older clients, `service_id` + `price_option_id`).
 
     BookingItemInput:

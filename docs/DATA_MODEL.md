@@ -294,7 +294,7 @@ The booking / queue entry. Central entity tying everything together.
 | service_id | uuid | FK -> Service. Mirror of the first `queue_items` row (position 0) — kept so older clients/queries that know one service keep working; dropped by a later migration once old app builds are gone |
 | price_option_id | uuid | FK -> ServicePriceOption. Mirror of the first item's price option (see above) |
 | washing_point_id | uuid | FK -> WashingPoint, denormalized for query convenience |
-| box_number | int, not null | 1..boxes_count, client-chosen at booking time (validated against `boxes_count` and actual availability, never auto-assigned); `0` only for overflow bookings (`is_overflow`), enforced by `queue_box_number_check` |
+| box_number | int, not null | 1..boxes_count; for app bookings usually picked by the server at booking time (best fit, `queue.pickBestFitBox`), or client-chosen by older apps and by staff (validated against `boxes_count` and actual availability); `0` only for overflow bookings (`is_overflow`), enforced by `queue_box_number_check` |
 | is_overflow | bool, not null, default false | migration 000030. Staff-created booking in the point's virtual out-of-queue box: ignores capacity/overlap (exempt from `queue_no_overlapping_box_bookings`), `box_number = 0`, `scheduled_start_at` is only the expected arrival. Excluded from availability, `cars_ahead`, public board, live boxes and box utilization; included in day view and revenue. |
 | scheduled_start_at | timestamp | requested slot start |
 | scheduled_end_at | timestamp | `scheduled_start_at +` the SUM over the booking's items of `COALESCE(service.queue_minutes, service.duration_minutes)`, stored for fast overlap queries |
